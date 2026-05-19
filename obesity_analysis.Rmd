@@ -1,0 +1,410 @@
+---
+title: "SI Project"
+author: "Lizzy"
+date: "2026-04-29"
+output: html_document
+---
+
+```{r}
+obesity <- read.csv("ObesityRate.csv")
+fastfood <- read.csv("FastFoodRestaurants.csv")
+food_insec <- read.csv("FoodInsecure.csv")
+fruitveg <- read.csv("FruitVeggies.csv")
+```
+
+```{r}
+df <- obesity %>%
+  select(GeoID,
+         county  = Geography.Name,
+         state   = Sits.in.State,
+         obesity = Prevalence.of.Obesity) %>%
+  inner_join(
+    fastfood %>% select(GeoID,
+                        fast_food = Limited.Service.Restaurants.per.100.000.People),
+    by = "GeoID"
+  ) %>%
+  inner_join(
+    food_insec %>% select(GeoID,
+                          food_insecurity = Overall.Food.Insecurity.Rate),   # <- updated
+    by = "GeoID"
+  ) %>%
+  inner_join(
+    fruitveg %>% select(GeoID,
+                        fruit_veg = Percent.of.Adults.Reporting.to.Eat...One.Serving.of.Fruit.Vegetables.per.Day),
+    by = "GeoID"
+  )
+options(tibble.width = Inf)
+
+df %>%
+  filter(GeoID != "GeoID") %>%
+  mutate(
+    state_fips        = substr(sprintf("%05s", GeoID), 1, 2),
+    obesity_n         = suppressWarnings(as.numeric(obesity)),
+    fast_food_n       = suppressWarnings(as.numeric(fast_food)),
+    food_insecurity_n = suppressWarnings(as.numeric(food_insecurity)),
+    fruit_veg_n       = suppressWarnings(as.numeric(fruit_veg))
+  ) %>%
+  group_by(state_fips) %>%
+  summarise(
+    n_counties        = n(),
+    missing_obesity   = sum(is.na(obesity_n)),
+    missing_fastfood  = sum(is.na(fast_food_n)),
+    missing_foodinsec = sum(is.na(food_insecurity_n)),
+    missing_fruitveg  = sum(is.na(fruit_veg_n))
+  ) %>%
+  arrange(desc(missing_obesity + missing_fastfood + missing_foodinsec + missing_fruitveg)) %>%
+  print(n = Inf)
+df_clean <- df %>%
+  filter(GeoID != "GeoID") %>%
+  mutate(
+    obesity         = suppressWarnings(as.numeric(obesity)),
+    fast_food       = suppressWarnings(as.numeric(fast_food)),
+    food_insecurity = suppressWarnings(as.numeric(food_insecurity)),
+    fruit_veg       = suppressWarnings(as.numeric(fruit_veg))
+  ) %>%
+  na.omit()
+
+nrow(df_clean)
+length(unique(df_clean$state))
+```
+```{r}
+df2 <- df_clean %>%
+  inner_join(density_small,   by = "GeoID") %>%
+  inner_join(income_small,    by = "GeoID") %>%
+  inner_join(education_small, by = "GeoID")
+
+df2 <- df2 %>%
+  filter(GeoID != "GeoID") %>%
+  mutate(
+    pop_density   = suppressWarnings(as.numeric(gsub("[$,%]", "", as.character(pop_density)))),
+    median_income = suppressWarnings(as.numeric(gsub("[$,%]", "", as.character(median_income)))),
+    pct_bachelors = suppressWarnings(as.numeric(gsub("[$,%]", "", as.character(pct_bachelors))))
+  ) %>%
+  na.omit()
+
+nrow(df2)
+length(unique(df2$state))
+```
+
+```{r}
+df %>%
+  filter(GeoID != "GeoID") %>%
+  mutate(
+    state_fips = substr(sprintf("%05s", GeoID), 1, 2),
+    obesity_n         = suppressWarnings(as.numeric(obesity)),
+    fast_food_n       = suppressWarnings(as.numeric(fast_food)),
+    food_insecurity_n = suppressWarnings(as.numeric(food_insecurity)),
+    fruit_veg_n       = suppressWarnings(as.numeric(fruit_veg))
+  ) %>%
+  group_by(state_fips) %>%
+  summarise(
+    n_counties        = n(),
+    missing_obesity   = sum(is.na(obesity_n)),
+    missing_fastfood  = sum(is.na(fast_food_n)),
+    missing_foodinsec = sum(is.na(food_insecurity_n)),
+    missing_fruitveg  = sum(is.na(fruit_veg_n))
+  ) %>%
+  arrange(desc(missing_fruitveg + missing_obesity + missing_foodinsec + missing_fastfood)) %>%
+  print(n = Inf)
+```
+
+```{r}
+model1 <- lm(obesity ~ fast_food * food_insecurity + fruit_veg, data = df_clean)
+summary(model)
+```
+
+```{r}
+df_clean <- df_clean %>%
+  mutate(
+    insecurity_group = cut(food_insecurity,
+                           breaks = quantile(food_insecurity, probs = c(0, 0.33, 0.66, 1), na.rm = TRUE),
+                           labels = c("Low", "Medium", "High"),
+                           include.lowest = TRUE)
+  )
+ggplot(df_clean, aes(x = fast_food, y = obesity, color = insecurity_group)) +
+  geom_point(alpha = 0.4) +
+  geom_smooth(method = "lm", se = FALSE) +
+  labs(color = "Food Insecurity Level")
+```
+
+```{r}
+model2 <- lm(obesity ~ fast_food + food_insecurity + fruit_veg, data = df_clean)
+summary(model2)
+```
+```{r}
+ggplot(df_clean, aes(x = food_insecurity, y = obesity)) +
+  geom_point(alpha = 0.4, color = "#2C7BB6") +
+  geom_smooth(method = "lm", color = "#2C7BB6") +
+  labs(title = "Food Insecurity vs Obesity Rates")
+```
+```{r}
+ggplot(df_clean, aes(x = obesity)) +
+  geom_histogram(bins = 30, fill = "#2C7BB6", color = "white") +
+  labs(title = "Distribution of Obesity Rates")
+```
+```{r}
+install.packages("stargazer")
+```
+
+```{r}
+library(dplyr)
+
+# 1. Read and slim each PolicyMap file
+rural <- read.csv("PopulationDensity.csv")
+income <- read.csv("MedianIncome.csv")
+education <- read.csv("Bachelors.csv")
+
+density_small <- rural %>%
+  select(GeoID, pop_density = Population.Density)
+income_small <- income %>%
+  select(GeoID, median_income = Median.Household.Income)
+education_small <- education %>%
+  select(GeoID, pct_bachelors = Percent.Population.with.Bachelor.s.Degree)
+
+# 2. Merge onto the cleaned master file
+df2 <- df_clean %>%
+  inner_join(density_small, by = "GeoID") %>%
+  inner_join(income_small, by = "GeoID") %>%
+  inner_join(education_small, by = "GeoID")
+
+# 3. Drop PolicyMap's duplicate header row, strip $/,/% characters,
+#    convert ALL model variables to numeric, derive state from GeoID
+df2 <- df2 %>%
+  filter(GeoID != "GeoID") %>%
+  mutate(
+    GeoID = sprintf("%05s", GeoID),               # ensure 5-digit FIPS string
+    state = substr(GeoID, 1, 2),                  # first two digits = state FIPS
+    across(
+      c(obesity, fast_food, food_insecurity, fruit_veg,
+        pop_density, median_income, pct_bachelors),
+      ~ as.numeric(gsub("[$,%]", "", as.character(.x)))
+    )
+  ) %>%
+  na.omit()
+```
+```{r}
+m1 <- lm(obesity ~ fast_food + food_insecurity + fruit_veg, data = df2)
+m2 <- lm(obesity ~ fast_food * food_insecurity + fruit_veg, data = df2)
+m3 <- lm(obesity ~ fast_food + food_insecurity + fruit_veg +
+           pop_density + median_income + pct_bachelors + factor(state), data = df2)
+m4 <- lm(obesity ~ fast_food * food_insecurity + fruit_veg +
+           pop_density + median_income + pct_bachelors + factor(state), data = df2)
+library(stargazer)
+stargazer(m1, m2, m3, m4,
+          type = "text",
+          title = "Regression Results",
+          column.labels = c("Baseline", "Interaction", "Controls", "Full Model"),
+          dep.var.labels = "Obesity Rate",
+          omit = "state",
+          add.lines = list(c("State FE", "No", "No", "Yes", "Yes")))
+```
+```{r}
+state_count <- function(d) {
+  s <- substr(sprintf("%05s", d$GeoID), 1, 2)
+  length(unique(s[s != "Ge"]))
+}
+
+state_count(obesity)           # use your actual variable names
+state_count(fastfood)
+state_count(food_insec)
+state_count(fruitveg)
+```
+
+```{r}
+library(car)
+vif(m4)
+```
+```{r}
+df$fast_food_c       <- df$fast_food       - mean(df$fast_food,       na.rm = TRUE)
+df$food_insecurity_c <- df$food_insecurity - mean(df$food_insecurity, na.rm = TRUE)
+
+m4_centered <- lm(obesity ~ fast_food_c * food_insecurity_c + fruit_veg +
+                    pop_density + median_income + pct_bachelors + factor(state),
+                  data = df)
+
+library(car)
+vif(m4_centered)
+```
+```{r}
+m1 <- lm(obesity ~ fast_food + food_insecurity + fruit_veg, data = df2)
+m2 <- lm(obesity ~ fast_food * food_insecurity + fruit_veg, data = df2)
+m3 <- lm(obesity ~ fast_food + food_insecurity + fruit_veg +
+           pop_density + median_income + pct_bachelors + factor(state), data = df2)
+m4 <- lm(obesity ~ fast_food * food_insecurity + fruit_veg +
+           pop_density + median_income + pct_bachelors + factor(state), data = df2)
+df2$fast_food_c       <- df2$fast_food       - mean(df2$fast_food)
+df2$food_insecurity_c <- df2$food_insecurity - mean(df2$food_insecurity)
+
+m4_centered <- lm(obesity ~ fast_food_c * food_insecurity_c + fruit_veg +
+                    pop_density + median_income + pct_bachelors + factor(state),
+                  data = df2)
+library(stargazer)
+suppressWarnings(
+  stargazer(m1, m2, m3, m4,
+            type = "text",
+            column.labels = c("Baseline", "Interaction", "+ Controls", "Full Model"),
+            omit = "factor\\(state\\)",
+            add.lines = list(c("State FE", "No", "No", "Yes", "Yes")))
+)
+```
+```{r}
+library(car)
+vif(m4_centered)
+```
+
+```{r}
+paper_theme <- theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.minor   = element_blank(),
+    plot.title         = element_text(face = "bold", size = 13),
+    plot.subtitle      = element_text(color = "grey30"),
+    axis.title         = element_text(face = "bold"),
+    legend.position    = "right",
+    legend.title       = element_text(face = "bold"),
+    plot.caption       = element_text(color = "grey40", hjust = 0)
+  )
+```
+```{r}
+fig1 <- ggplot(df2, aes(x = obesity)) +
+  geom_histogram(binwidth = 1, fill = "steelblue",
+                 color = "white", alpha = 0.9) +
+  labs(
+    title    = "Distribution of Adult Obesity Rates Across U.S. Counties",
+    x        = "Adult Obesity Rate (%)",
+    y        = "Number of Counties",
+    caption  = sprintf("N = %s counties across %s states.",
+                       format(nrow(df2), big.mark = ","),
+                       length(unique(df2$state)))
+  ) +
+  paper_theme
+ 
+ggsave("obesity_distribution.png", fig1,
+       width = 7, height = 4.5, dpi = 300)
+fig1
+```
+```{r}
+fig2 <- ggplot(df2, aes(x = food_insecurity, y = obesity)) +
+  geom_point(alpha = 0.25, color = "steelblue", size = 1) +
+  geom_smooth(method = "lm", se = TRUE,
+              color = "darkred", fill = "darkred", alpha = 0.2) +
+  labs(
+    title    = "Food Insecurity and Adult Obesity at the County Level",
+    x        = "Food Insecurity Rate (%)",
+    y        = "Adult Obesity Rate (%)",
+    caption  = "Each point is a U.S. county. Red line is OLS fit with 95% CI."
+  ) +
+  paper_theme
+ 
+ggsave("food_insecurity_obesity.png", fig2,
+       width = 7, height = 4.5, dpi = 300)
+fig2
+```
+```{r}
+df2 <- df2 %>%
+  mutate(
+    fi_tertile = cut(
+      food_insecurity,
+      breaks = quantile(food_insecurity, probs = c(0, 1/3, 2/3, 1),
+                        na.rm = TRUE),
+      labels = c("Low", "Medium", "High"),
+      include.lowest = TRUE
+    )
+  )
+fig3 <- ggplot(df2, aes(x = fast_food, y = obesity, color = fi_tertile)) +
+  geom_point(alpha = 0.25, size = 1) +
+  geom_smooth(method = "lm", se = FALSE, linewidth = 1.1) +
+  scale_color_manual(
+    values = c("Low" = "#4DAF4A", "Medium" = "#377EB8", "High" = "#E41A1C"),
+    name   = "Food Insecurity"
+  ) +
+  labs(
+    title    = "Fast Food Density and Obesity, by Food Insecurity Tertile",
+    subtitle = "Visual interaction is evident in the unadjusted view but does not survive controls",
+    x        = "Fast Food Density (restaurants per 100,000 residents)",
+    y        = "Adult Obesity Rate (%)",
+    caption  = "Counties grouped into low / medium / high food insecurity tertiles."
+  ) +
+  paper_theme
+ 
+ggsave("interaction_plot.png", fig3,
+       width = 7.5, height = 5, dpi = 300)
+fig3
+```
+
+```{r}
+cat("Saved 3 figures to:\n",
+    file.path(getwd(), "obesity_distribution.png"), "\n",
+    file.path(getwd(), "food_insecurity_obesity.png"), "\n",
+    file.path(getwd(), "interaction_plot.png"), "\n")
+
+```
+```{r}
+library(broom)
+ 
+# We need mean-centered versions of the interaction models so the
+# "main effect" of fast food is interpretable as the conditional
+# effect at the average level of food insecurity (instead of at
+# food_insecurity = 0, which is meaningless).
+df2$fast_food_c       <- df2$fast_food       - mean(df2$fast_food)
+df2$food_insecurity_c <- df2$food_insecurity - mean(df2$food_insecurity)
+ 
+m2_c <- lm(obesity ~ fast_food_c * food_insecurity_c + fruit_veg,
+           data = df2)
+m4_c <- lm(obesity ~ fast_food_c * food_insecurity_c + fruit_veg +
+             pop_density + median_income + pct_bachelors + factor(state),
+           data = df2)
+ 
+ff_coefs <- bind_rows(
+  tidy(m1,   conf.int = TRUE) %>% filter(term == "fast_food")   %>%
+    mutate(model = "(1) Main effects, no controls"),
+  tidy(m2_c, conf.int = TRUE) %>% filter(term == "fast_food_c") %>%
+    mutate(model = "(2) Interaction, no controls"),
+  tidy(m3,   conf.int = TRUE) %>% filter(term == "fast_food")   %>%
+    mutate(model = "(3) Main effects, with controls"),
+  tidy(m4_c, conf.int = TRUE) %>% filter(term == "fast_food_c") %>%
+    mutate(model = "(4) Interaction, with controls")
+) %>%
+  mutate(model = factor(model, levels = rev(unique(model))))   # top-down ordering
+fig4 <- ggplot(ff_coefs, aes(x = estimate, y = model)) +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high),
+                  size = 0.7, color = "steelblue", linewidth = 1.1) +
+  labs(
+    title    = "Fast Food Density Coefficient Across Specifications",
+    x        = "Estimated coefficient on fast food density (95% CI)",
+    y        = NULL,
+  ) +
+  paper_theme +
+  theme(plot.caption = element_text(size = 9, hjust = 0))
+ 
+ggsave("fast_food_coefficient_plot.png", fig4,
+       width = 8, height = 4.5, dpi = 300)
+fig4
+```
+```{r}
+df2$obesity_resid <- residuals(
+  lm(obesity ~ fast_food + food_insecurity + fruit_veg +
+       pop_density + median_income + factor(state), data = df2)
+)
+df2$bach_resid <- residuals(
+  lm(pct_bachelors ~ fast_food + food_insecurity + fruit_veg +
+       pop_density + median_income + factor(state), data = df2)
+)
+ 
+fig5 <- ggplot(df2, aes(x = bach_resid, y = obesity_resid)) +
+  geom_point(alpha = 0.25, color = "steelblue", size = 1) +
+  geom_smooth(method = "lm", se = TRUE,
+              color = "darkred", fill = "darkred", alpha = 0.2) +
+  labs(
+    title    = "Education & Obesity, After Adjusting for Food Environment, Income, & State",
+    x        = "% Adults with Bachelor's Degree (residualized)",
+    y        = "Adult Obesity Rate (residualized)",
+  ) +
+  paper_theme +
+  theme(plot.caption = element_text(size = 9, hjust = 0))
+ 
+ggsave("education_partial_plot.png", fig5,
+       width = 7.5, height = 5, dpi = 300)
+fig5
+```
+
