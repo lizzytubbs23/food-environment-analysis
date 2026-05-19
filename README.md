@@ -28,6 +28,30 @@ This project investigates how factors such as fast food density, food insecurity
 - Interaction effects revealed varying impacts of fast food density across counties
 - Regression models demonstrated the importance of socioeconomic controls
 
+---
+
+## Distribution of Adult Obesity Rates
+
+![Obesity Distribution](images/obesity_distribution.png)
+
+---
+
+## Food Insecurity and Adult Obesity
+
+![Food Insecurity vs Obesity](images/food_insecurity_vs_obesity.png)
+
+---
+
+## Fast Food Density and Obesity by Food Insecurity Level
+
+![Interaction Effects](images/interaction_effects.png)
+
+---
+
+## Education and Obesity After Statistical Controls
+
+![Education and Obesity](images/education_obesity_controls.png)
+
 ## Files
 
 - `obesity_analysis.R` — main analysis script
